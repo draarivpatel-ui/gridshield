@@ -1,0 +1,11 @@
+GridShield is an offline workbench for stress testing a synthetic community power grid during a freeze or heat dome. It is plain JavaScript and SVG with no runtime packages and no external network calls. All 283 tests and 45 headless browser checks pass with zero console errors and no external requests.
+
+Winter Freeze Emergency opens on hour 6 with icing that takes the North Tie offline hours 4 through 11. Demand is 74.5 MW, the hour sheds 27.3 MW, and the South Tie runs at 105 percent of its limit. When protection trips it, shed climbs to 50.6 MW across two energized islands.
+
+The contingency sweep removes every online line and generator one at a time. The worst service consequence is the Civic Gas outage, shedding critical load, while peak thermal loading belongs to the Civic Transformer outage at 177 percent on the Medical Feeder. The most loaded branch is not always the most harmful outage.
+
+On Summer Heat Dome Peak at hour 18, a 48 megawatt hour battery, weatherized gas, and demand response cut unserved energy from 574.66 to 409.91 megawatt hours and lift critical uptime from 70.83 to 91.67 percent. The worst contingency loading still stands at 263 percent of rating, so more service does not make the grid safe under contingency. Export the dispatch CSV.
+
+Hardened Microgrid Baseline runs the hospital drill at hour 18. Both hospital ties open on schedule, and the grid forming battery carries Mercy Hospital's full 10.2 megawatt load with zero shed while the rest of the grid stays energized. A modeled microgrid, not a utility interconnection.
+
+Exports cover dispatch and contingency CSVs, a checksum backed audit bundle, and a resilience brief. The brief lists the limits, a deterministic synthetic teaching model and not an operating aid for a real utility. GridShield. Stress the grid before the weather does.

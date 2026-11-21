@@ -3,3 +3,5 @@ node_modules/
 .browser-check/
 .browser-check-*/
 docs/.mobile-check.png
+video/*.wav
+video/*.mp4
