@@ -4,6 +4,7 @@ const fail = reason => ({ ok: false, reason });
 const magnitude = value => Number.isFinite(value) && value >= 0;
 const validIds = ids => ids.every(id => typeof id === 'string' && id.length > 0) && new Set(ids).size === ids.length;
 const unique = items => validIds(items.map(item => item.id));
+const isObject = v => v !== null && typeof v === 'object';
 
 export function gaussianSolve(matrix, vector) {
   const n = vector.length;
@@ -62,8 +63,10 @@ function validLines(ids, lines) {
     && l.from !== l.to && Number.isFinite(l.b) && l.b > 0 && Number.isFinite(l.limitMW) && l.limitMW > 0);
 }
 
-export function solveDC({ ids, lines, injection, slack = ids[0] }) {
-  if (!ids.length || !validIds(ids) || !ids.includes(slack) || !validLines(ids, lines)
+export function solveDC(input) {
+  const { ids, lines, injection, slack = ids?.[0] } = input ?? {};
+  if (!Array.isArray(ids) || !Array.isArray(lines) || !isObject(injection) || !ids.length
+    || !validIds(ids) || !ids.includes(slack) || !validLines(ids, lines)
     || !ids.every(id => Object.hasOwn(injection, id) && Number.isFinite(injection[id]))) {
     return fail('Invalid bus, branch, or injection data');
   }
@@ -96,7 +99,10 @@ export function solveDC({ ids, lines, injection, slack = ids[0] }) {
 }
 
 export function solveGrid(grid, storage = null) {
-  const { buses, lines, generators } = grid;
+  const { buses, lines, generators } = grid ?? {};
+  if (![buses, lines, generators].every(a => Array.isArray(a) && a.every(isObject))) {
+    return fail('Invalid operating-point data');
+  }
   const ids = buses.map(b => b.id);
   if (!ids.length || !unique(buses) || !unique(generators) || !validLines(ids, lines)
     || !buses.every(b => magnitude(b.loadMW) && [1, 2, 3].includes(b.tier))

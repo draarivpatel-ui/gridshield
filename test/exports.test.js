@@ -49,6 +49,8 @@ for (const [input, output] of [
   ['=1+1', '"\'=1+1"'], ['+x', '"\'+x"'], ['-2', '"\'-2"'], ['@x', '"\'@x"'],
   [' \t\u0000=2', '"\' \t\u0000=2"'], ['\ufeff+x', '"\'\ufeff+x"'], ['\uff1d2', '"\'\uff1d2"'],
   ['\nabc', '"\'\nabc"'], ['3,"MW"', '"3,""MW"""'], [-2, '-2'], [null, '""'],
+  ['\u0085=1+1', '"\'\u0085=1+1"'], ['\u0080-2', '"\'\u0080-2"'], ['\u009f@x', '"\'\u009f@x"'],
+  [' \u0085+x', '"\' \u0085+x"'],
 ]) {
   test(`CSV safely encodes ${JSON.stringify(input)}`, () => assert.equal(csvCell(input), output));
 }
@@ -64,6 +66,19 @@ test('audit digest matches independent Node implementation and changes when payl
   assert.equal(audit.payload.model.version, 'gridshield-dc.v1');
   assert.equal(await auditBundle(s, o, r), body);
   assert.notEqual(JSON.parse(await auditBundle(s, o, evaluate(s, o, 19))).sha256, digest);
+});
+
+test('CSV exports throw a documented error on a failed or missing report', () => {
+  const failed = { ok: false, reason: 'Invalid storage or operating inputs' };
+  for (const report of [failed, null, undefined]) {
+    assert.throws(() => dispatchCSV(report), TypeError);
+    assert.throws(() => contingencyCSV(report), TypeError);
+  }
+});
+
+test('contingency CSV tolerates a case with missing nested fields', () => {
+  const out = contingencyCSV({ ok: true, n1: { cases: [{ kind: 'lines', id: 'L1', name: 'North Tie' }] } });
+  assert.equal(out.trimEnd().split('\r\n').length, 2);
 });
 
 test('dispatch CSV preserves both 24-hour series and numeric precision', () => {

@@ -62,9 +62,14 @@ export const BATTERY = Object.freeze({ etaC: 0.92, etaD: 0.92, reserve: 0.10, in
 const inRange = (hour, start, end) => hour >= start && hour < end;
 const ownValue = (obj, key, fallback) => Object.hasOwn(obj, key) ? obj[key] : fallback;
 const validNumber = (n, max) => Number.isFinite(n) && n >= 0 && n <= max;
+const isObject = v => v !== null && typeof v === 'object';
+
+function validScenario(s) {
+  return isObject(s) && ['buses', 'lines', 'generators'].every(k => Array.isArray(s[k]) && s[k].every(isObject));
+}
 
 function validOptions(options) {
-  return validNumber(options.batteryMWh, 1000) && validNumber(options.batteryMW, 500)
+  return isObject(options) && validNumber(options.batteryMWh, 1000) && validNumber(options.batteryMW, 500)
     && ['weatherize', 'islandHospital', 'demandResponse'].every(k => typeof options[k] === 'boolean')
     && ['loadEdits', 'lineOverrides', 'generatorOverrides'].every(k => options[k] && typeof options[k] === 'object'
       && Object.values(options[k]).every(v => k === 'loadEdits' ? validNumber(v, 500) : typeof v === 'boolean'));
@@ -110,6 +115,7 @@ export function batteryEnvelope({ batteryMWh, batteryMW }, socMWh) {
 }
 
 export function simulateDay(scenario, options) {
+  if (!validScenario(scenario)) return { ok: false, reason: 'Invalid scenario data' };
   if (!validOptions(options)) return { ok: false, reason: 'Invalid storage or operating inputs' };
   let socMWh = options.batteryMWh * BATTERY.initial;
   let unservedMWh = 0, criticalHours = 0, criticalFullHours = 0, criticalDemandMWh = 0, criticalShedMWh = 0;

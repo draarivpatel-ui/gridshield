@@ -209,6 +209,25 @@ test('invalid time, storage and load edits fail without producing an audit resul
   }
 });
 
+test('null, missing and non-object inputs fail closed instead of throwing', () => {
+  const s = scenarios[0], o = defaultOptions(s);
+  for (const options of [null, undefined, 'x', 5]) assert.equal(simulateDay(s, options).ok, false);
+  assert.equal(evaluate(s, null, 6).ok, false);
+  for (const scenario of [null, undefined, 'x', {}, { buses: 'x' },
+    { buses: [null], lines: [], generators: [] }]) {
+    assert.equal(simulateDay(scenario, o).ok, false);
+    assert.equal(evaluate(scenario, o, 6).ok, false);
+  }
+  for (const grid of [null, undefined, 'x', {}, { buses: null },
+    { buses: [null], lines: [], generators: [] }]) {
+    assert.equal(solveGrid(grid).ok, false);
+  }
+  for (const input of [null, undefined, {}, { ids: null }, { ids: [], lines: [], injection: {} },
+    { ids: ['a'], lines: null, injection: { a: 0 } }, { ids: ['a'], lines: [], injection: null }]) {
+    assert.equal(solveDC(input).ok, false);
+  }
+});
+
 for (const scenario of scenarios) {
   const plan = { ...defaultOptions(scenario), batteryMWh: 62, batteryMW: 17, weatherize: true, islandHospital: true };
   const day = simulateDay(scenario, plan);

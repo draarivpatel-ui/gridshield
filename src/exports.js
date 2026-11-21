@@ -58,13 +58,14 @@ export function csvCell(value) {
   if (value == null) return '""';
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   let text = String(value);
-  if (/^[\s\u0000-\u001f\u007f]*[=+@\-\uff1d\uff0b\uff0d\uff20]/u.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
+  if (/^[\s\u0000-\u001f\u007f-\u009f]*[=+@\-\uff1d\uff0b\uff0d\uff20]/u.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
 const csv = rows => `${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 
 export function dispatchCSV(report) {
+  if (report?.ok !== true) throw new TypeError('Cannot export dispatch without a successful evaluation');
   const keys = ['hour', 'demandMW', 'servedMW', 'shedMW', 'criticalDemandMW', 'criticalShedMW',
     'chargeMW', 'dischargeMW', 'socStartMWh', 'socEndMWh', 'cascadeTrips', 'peakLoading'];
   return csv([['series', ...keys], ...['baseline', 'plan'].flatMap(series => report[series].rows
@@ -72,13 +73,14 @@ export function dispatchCSV(report) {
 }
 
 export function contingencyCSV(report) {
+  if (report?.ok !== true) throw new TypeError('Cannot export contingency cases without a successful evaluation');
   const keys = ['rank', 'assetType', 'outageId', 'name', 'firstIslands', 'firstBlackouts', 'firstShedMW', 'peakBranch',
     'peakLoadingFraction', 'firstOverloaded', 'cascadeTripIds', 'finalIslands', 'finalBlackouts', 'finalShedMW',
     'finalCriticalShedMW', 'error'];
-  return csv([keys, ...report.n1.cases.map((c, i) => [
-    i + 1, c.kind, c.id, c.name, c.first.islands?.length, c.first.islands?.filter(s => !s.energized).length,
-    c.first.shedMW, c.peak?.id, c.peak?.loading, c.peak?.overloaded,
-    c.stages.map(s => s.id).join(';'), c.final.islands?.length, c.final.islands?.filter(s => !s.energized).length,
-    c.final.shedMW, c.final.criticalShedMW, c.final.reason,
+  return csv([keys, ...(report.n1?.cases ?? []).map((c, i) => [
+    i + 1, c.kind, c.id, c.name, c.first?.islands?.length, c.first?.islands?.filter(s => !s.energized).length,
+    c.first?.shedMW, c.peak?.id, c.peak?.loading, c.peak?.overloaded,
+    (c.stages ?? []).map(s => s.id).join(';'), c.final?.islands?.length, c.final?.islands?.filter(s => !s.energized).length,
+    c.final?.shedMW, c.final?.criticalShedMW, c.final?.reason,
   ])]);
 }
