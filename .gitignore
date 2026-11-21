@@ -1,0 +1,5 @@
+.DS_Store
+node_modules/
+.browser-check/
+.browser-check-*/
+docs/.mobile-check.png

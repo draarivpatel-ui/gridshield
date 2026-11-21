@@ -1,0 +1,11 @@
+{
+  "name": "gridshield",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/serve.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" }
+}

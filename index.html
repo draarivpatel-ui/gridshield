@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>GridShield</title>
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./styles.css">
+<script type="module" src="./src/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#board">Skip to circuit map</a>
+<div class="app" id="app">
+
+  <header class="topbar">
+    <h1 class="wordmark">GridShield</h1>
+    <div class="topbar-meta">
+      <p class="syn"><span class="syn-dot" aria-hidden="true"></span>Synthetic grid</p>
+      <button type="button" class="btn primary" id="briefBtn" data-action="brief">Resilience brief</button>
+    </div>
+  </header>
+
+  <section class="rail" aria-label="Dispatch controls">
+    <div class="rail-row rail-main">
+      <div class="field scenario-field">
+        <label for="scenarioSel">Scenario</label>
+        <select id="scenarioSel" data-action="scenario"></select>
+        <p class="field-note" id="scenarioDesc"></p>
+      </div>
+      <div class="field hour-field">
+        <label for="hourRange">Hour of the event day</label>
+        <div class="hour-controls">
+          <button type="button" class="btn ghost" id="prevHour" data-action="hour-prev" aria-label="Step one hour back">-1h</button>
+          <input type="range" id="hourRange" data-action="hour-range" min="0" max="23" step="1" aria-describedby="hourHint">
+          <input type="number" id="hourNum" data-action="hour-num" min="0" max="23" step="1" aria-label="Hour, 0 to 23">
+          <button type="button" class="btn ghost" id="nextHour" data-action="hour-next" aria-label="Step one hour forward">+1h</button>
+          <output class="hour-read" id="hourOut" for="hourRange hourNum">00:00</output>
+        </div>
+        <p class="field-note" id="hourHint"><label class="shortcut-toggle"><input type="checkbox" id="hourKeys"> Enable [ and ] hour shortcuts</label></p>
+      </div>
+      <div class="view-switch" role="group" aria-label="Result view">
+        <button type="button" data-view="network" data-action="view-network" aria-pressed="true">Network</button>
+        <button type="button" data-view="n1" data-action="view-n1" aria-pressed="false">N-1 cases</button>
+        <button type="button" data-view="dispatch" data-action="view-dispatch" aria-pressed="false">24-hour dispatch</button>
+      </div>
+    </div>
+    <div class="rail-row rail-ops">
+      <fieldset class="ops">
+        <legend>Resilience options</legend>
+        <label class="chk"><input type="checkbox" id="optWeatherize" data-action="opt-weatherize"> Weatherize gas units</label>
+        <label class="chk"><input type="checkbox" id="optIsland" data-action="opt-island"> Island hospital feeder</label>
+        <label class="chk"><input type="checkbox" id="optDR" data-action="opt-dr"> Demand response</label>
+        <label class="num">Battery MW <input type="number" id="optBattMW" data-action="opt-battmw" min="0" max="500" step="1" inputmode="decimal"></label>
+        <label class="num">Battery MWh <input type="number" id="optBattMWh" data-action="opt-battmwh" min="0" max="1000" step="1" inputmode="decimal"></label>
+        <button type="button" class="btn ghost" id="resetBtn" data-action="reset">Reset controls</button>
+      </fieldset>
+      <details class="overrides" id="overrides">
+        <summary>Manual overrides <span class="ov-count" id="ovCount"></span></summary>
+        <div class="ov-groups" id="ovGroups"></div>
+      </details>
+      <div class="exports" role="group" aria-label="Exports">
+        <button type="button" class="btn" id="csvDispatch" data-action="csv-dispatch">Dispatch CSV</button>
+        <button type="button" class="btn" id="csvN1" data-action="csv-n1">N-1 CSV</button>
+        <button type="button" class="btn" id="auditBtn" data-action="audit">Audit bundle</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="stage">
+    <section class="panel map-panel" aria-labelledby="mapTitle">
+      <div class="panel-head">
+        <h2 id="mapTitle">Circuit map</h2>
+        <ul class="legend">
+          <li><span class="sw sw-live" aria-hidden="true"></span>Energized</li>
+          <li><span class="sw sw-over" aria-hidden="true"></span>Over limit</li>
+          <li><span class="sw sw-open" aria-hidden="true"></span>Open</li>
+          <li><span class="sw sw-dark" aria-hidden="true"></span>Dark</li>
+          <li><span class="sw sw-sel" aria-hidden="true"></span>Selected</li>
+        </ul>
+      </div>
+      <p class="map-hint">Select a line or generator to trip or restore it.</p>
+      <div class="board" id="board"></div>
+      <div class="map-list-wrap">
+        <h3 class="map-list-title">Assets</h3>
+        <ul class="map-list" id="mapList"></ul>
+      </div>
+    </section>
+    <aside class="panel inspector" aria-labelledby="insTitle">
+      <div class="panel-head"><h2 id="insTitle">Inspector</h2></div>
+      <div id="insBody"></div>
+    </aside>
+  </main>
+
+  <section class="deck" id="deck">
+    <section class="view-panel" id="view-network" aria-labelledby="vnTitle">
+      <div class="deck-grid">
+        <div class="panel">
+          <div class="panel-head"><h2 id="vnTitle">Hour report</h2><p class="deck-note" id="reportNote"></p></div>
+          <div id="reportBody"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>24-hour trace</h2><p class="deck-note">Select a column to jump to that hour.</p></div>
+          <div id="traceStrip" class="trace-strip" role="group" aria-label="24 hour served and shed trace"></div>
+          <div class="trace-ticks" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>23</span></div>
+          <div id="traceStats"></div>
+        </div>
+      </div>
+    </section>
+    <section class="view-panel" id="view-n1" hidden aria-labelledby="n1Title">
+      <div class="panel">
+        <div class="panel-head"><h2 id="n1Title">N-1 contingency cases</h2><p class="deck-note" id="n1Note"></p></div>
+        <div class="table-wrap" id="n1Wrap" tabindex="0" aria-label="N-1 contingency results, scrollable table"></div>
+        <div class="case-detail" id="caseDetail"></div>
+      </div>
+    </section>
+    <section class="view-panel" id="view-dispatch" hidden aria-labelledby="dispTitle">
+      <div class="panel">
+        <div class="panel-head"><h2 id="dispTitle">24-hour dispatch</h2><p class="deck-note">Demand, served load and shed across the event day. The hourly table below is the keyboard and screen-reader equivalent.</p></div>
+        <div class="chart-wrap" id="chartWrap"></div>
+        <div id="dispStats" class="stats"></div>
+        <details class="rows-details">
+          <summary>Hourly table</summary>
+          <div class="table-wrap" id="dispWrap" tabindex="0" aria-label="Hourly dispatch results, scrollable table"></div>
+        </details>
+      </div>
+    </section>
+  </section>
+
+</div>
+
+<section id="print-brief"></section>
+<div class="live" id="live" aria-live="polite"></div>
+</body>
+</html>
