@@ -2,6 +2,8 @@
 
 An offline extreme-weather power-grid resilience workbench. Open a transmission line, see where power reroutes, and trace what a second protection trip does to a hospital or relief center.
 
+**Live demo:** [https://aariv.me/gridshield/](https://aariv.me/gridshield/)
+
 ## Run
 
 Requires Node.js 22 or later. There are no packages to install. Run `npm start` and open `http://127.0.0.1:4178`. The browser and local server do not need internet access. For static hosting, serve `index.html`, `styles.css`, the favicon, and the application modules in `src/` from one origin. Use HTTPS for the SHA-256 export on a non-local origin. Opening `index.html` directly as a `file:` URL is not supported by standard browser module loading.
