@@ -69,7 +69,11 @@ function validScenario(s) {
 }
 
 function validOptions(options) {
+  const reserve = options?.batteryReserveStart === undefined && options?.batteryReserveEnd === undefined ? true
+    : validNumber(options?.batteryReserveStart, 24) && validNumber(options?.batteryReserveEnd, 24)
+      && options.batteryReserveStart < options.batteryReserveEnd;
   return isObject(options) && validNumber(options.batteryMWh, 1000) && validNumber(options.batteryMW, 500)
+    && reserve
     && ['weatherize', 'islandHospital', 'demandResponse'].every(k => typeof options[k] === 'boolean')
     && ['loadEdits', 'lineOverrides', 'generatorOverrides'].every(k => options[k] && typeof options[k] === 'object'
       && Object.values(options[k]).every(v => k === 'loadEdits' ? validNumber(v, 500) : typeof v === 'boolean'));
@@ -106,23 +110,34 @@ export function operatingGrid(scenario, options, hour) {
   };
 }
 
-export function batteryEnvelope({ batteryMWh, batteryMW }, socMWh) {
+// An optional reserve window forbids discharge outside [start, end); storage
+// still charges any hour. Interventions set it to the scheduled islanding
+// window so a naive greedy dispatch cannot drain the reserve before the drill.
+export function batteryEnvelope({ batteryMWh, batteryMW, batteryReserveStart, batteryReserveEnd }, socMWh, hour = null) {
+  const reserved = batteryReserveStart !== undefined && batteryReserveEnd !== undefined && hour !== null
+    && !(hour >= batteryReserveStart && hour < batteryReserveEnd);
   return {
     bus: 'hospital',
     chargeLimitMW: Math.min(batteryMW, Math.max(0, batteryMWh - socMWh) / (BATTERY.etaC * BATTERY.dt)),
-    dischargeLimitMW: Math.min(batteryMW, Math.max(0, socMWh - batteryMWh * BATTERY.reserve) * BATTERY.etaD / BATTERY.dt),
+    dischargeLimitMW: reserved ? 0
+      : Math.min(batteryMW, Math.max(0, socMWh - batteryMWh * BATTERY.reserve) * BATTERY.etaD / BATTERY.dt),
   };
 }
 
-export function simulateDay(scenario, options) {
+// adjust(grid, hour) is an optional deterministic mutation applied after the
+// weather and manual rules build the operating point; resilience hazards and
+// hardening interventions use it. It must return a grid (a fresh copy is fine).
+export function simulateDay(scenario, options, adjust = null) {
   if (!validScenario(scenario)) return { ok: false, reason: 'Invalid scenario data' };
   if (!validOptions(options)) return { ok: false, reason: 'Invalid storage or operating inputs' };
+  if (adjust !== null && typeof adjust !== 'function') return { ok: false, reason: 'Invalid storage or operating inputs' };
   let socMWh = options.batteryMWh * BATTERY.initial;
   let unservedMWh = 0, criticalHours = 0, criticalFullHours = 0, criticalDemandMWh = 0, criticalShedMWh = 0;
   const rows = [];
   for (let hour = 0; hour < 24; hour++) {
-    const grid = operatingGrid(scenario, options, hour);
-    const storage = batteryEnvelope(options, socMWh);
+    const base = operatingGrid(scenario, options, hour);
+    const grid = adjust ? (adjust(base, hour) ?? base) : base;
+    const storage = batteryEnvelope(options, socMWh, hour);
     const point = solveGrid(grid, storage);
     const protection = cascade(grid, storage, point);
     if (!protection.final.ok) return { ok: false, reason: `Hour ${hour}: ${protection.final.reason}` };
@@ -144,12 +159,17 @@ export function simulateDay(scenario, options) {
     criticalDemandMWh += criticalDemandMW * BATTERY.dt;
     criticalShedMWh += settled.criticalShedMW * BATTERY.dt;
     unservedMWh += shedMW * BATTERY.dt;
+    const output = new Map(settled.generation.map(g => [g.id, g.outputMW]));
+    const renewableMW = grid.generators.reduce((a, g) => a + (g.renewable ? output.get(g.id) ?? 0 : 0), 0);
     rows.push({ hour, demandMW, servedMW, shedMW, criticalDemandMW, criticalShedMW: settled.criticalShedMW,
+      generationMW: settled.generationMW, renewableMW, gasMW: settled.generationMW - renewableMW,
       chargeMW, dischargeMW, socStartMWh, socEndMWh: socMWh, cascadeTrips: protection.stages.length,
       peakLoading: peakFlow(point)?.loading ?? null });
   }
   return { ok: true, rows, unservedMWh, criticalUptime: criticalHours ? criticalFullHours / criticalHours : null,
-    criticalService: criticalDemandMWh ? (criticalDemandMWh - criticalShedMWh) / criticalDemandMWh : null };
+    criticalService: criticalDemandMWh ? (criticalDemandMWh - criticalShedMWh) / criticalDemandMWh : null,
+    demandMWh: rows.reduce((a, r) => a + r.demandMW, 0) * BATTERY.dt,
+    criticalDemandMWh, criticalShedMWh };
 }
 
 export function evaluate(scenario, options, hour) {
@@ -162,7 +182,7 @@ export function evaluate(scenario, options, hour) {
   if (!baseline.ok) return baseline;
   function atHour(settings, dayResult) {
     const grid = operatingGrid(scenario, settings, hour);
-    const storage = batteryEnvelope(settings, dayResult.rows[hour].socStartMWh);
+    const storage = batteryEnvelope(settings, dayResult.rows[hour].socStartMWh, hour);
     const point = solveGrid(grid, storage);
     return { grid, point, storage };
   }

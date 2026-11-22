@@ -186,11 +186,11 @@ try {
     await cdp.send(`${domain}.enable`, {}, sessionId);
   }
   await cdp.send('Emulation.setDeviceMetricsOverride',
-    { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId);
+    { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await cdp.send('Page.navigate', { url: BASE }, sessionId);
   await waitFor(`!!document.querySelector('#board svg.board-svg')`, 'circuit board after load');
 
-  // ---- 1280x800 layout ----
+  // ---- 1440x900 layout ----
   const desk = await evalValue(`(() => {
     const q = s => document.querySelector(s);
     const r = {};
@@ -216,8 +216,8 @@ try {
     return r;
   })()`);
   check('page title', desk.title === 'GridShield', desk.title);
-  check('no body overflow at 1280', desk.overflow === false);
-  check('board visible in first viewport 1280', desk.boardInFirstView === true);
+  check('no body overflow at 1440', desk.overflow === false);
+  check('board visible in first viewport 1440', desk.boardInFirstView === true);
   check('line overlay buttons', desk.edgeButtons > 0, `${desk.edgeButtons}`);
   check('generator overlay buttons', desk.genButtons > 0, `${desk.genButtons}`);
   check('bus overlay buttons', desk.busButtons > 0, `${desk.busButtons}`);
@@ -312,6 +312,203 @@ try {
   await realClick('[data-view="dispatch"]');
   await waitFor(`!!document.querySelector('#chartWrap svg')`, 'dispatch chart');
   check('dispatch chart svg', true);
+  await realClick('[data-view="network"]');
+
+  // ---- resilience view: comparator, timeline, self-tests, signed exports ----
+  await realClick('[data-view="resilience"]');
+  await waitFor(`!!document.querySelector('#resWrap table tbody tr')`, 'comparator table');
+  await waitFor(`document.querySelectorAll('#selftestList li').length > 0`, 'self-test results');
+  const res = await evalValue(`(() => {
+    const q = s => document.querySelector(s);
+    const qa = s => document.querySelectorAll(s);
+    const deck = q('#deck'), stage = q('.stage');
+    return {
+      pressed: q('[data-view="resilience"]').getAttribute('aria-pressed'),
+      deckFirst: !!(deck.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING),
+      hazardBtns: qa('#hazardRow button').length,
+      heatwavePressed: q('[data-action="hazard:heatwave"]')?.getAttribute('aria-pressed'),
+      rows: qa('#resWrap tbody tr').length,
+      cols: qa('#resWrap thead th').length,
+      capexBadges: qa('#resWrap .capex-badge').length,
+      ivBtns: qa('#resWrap .iv-btn').length,
+      socSvg: !!q('#socWrap svg'),
+      socHours: qa('.soc-hour-btn').length,
+      socLine: !!q('#socWrap .soc-soc'),
+      legend: qa('#socWrap .chart-legend span').length,
+      stats: qa('#socStats .stat').length,
+      survivalRows: qa('#socWrapTable tbody tr').length,
+      selftestSum: q('#selftestSum').textContent,
+      selftestFails: qa('#selftestList li.is-fail').length,
+      resNote: q('#resNote').textContent,
+      hash: location.hash,
+    };
+  })()`);
+  check('resilience button pressed', res.pressed === 'true');
+  check('resilience deck promoted above map', res.deckFirst === true);
+  check('four hazard presets', res.hazardBtns === 4, `${res.hazardBtns}`);
+  check('heatwave hazard selected by default', res.heatwavePressed === 'true');
+  check('comparator rows: baseline + 5 interventions', res.rows === 6, `${res.rows}`);
+  check('comparator exposes the metric columns', res.cols >= 9, `${res.cols}`);
+  check('capex badges render', res.capexBadges >= 5, `${res.capexBadges}`);
+  check('intervention selector buttons', res.ivBtns === 6, `${res.ivBtns}`);
+  check('survival timeline svg renders', res.socSvg === true);
+  check('timeline has 24 hour cells', res.socHours === 24, `${res.socHours}`);
+  check('selected run draws a SoC line (battery present)', res.socLine === true);
+  check('timeline legend', res.legend >= 6, `${res.legend}`);
+  check('survival stat cards', res.stats >= 3, `${res.stats}`);
+  check('survival table has 24 rows', res.survivalRows === 24, `${res.survivalRows}`);
+  check('self-tests ran automatically with all checks passing',
+    /of \d+ checks pass$/.test(res.selftestSum) && res.selftestFails === 0, res.selftestSum);
+  check('comparator note discloses capex basis',
+    res.resNote.includes('planning-model') || res.resNote.includes('not a vendor quote'),
+    res.resNote.slice(0, 80));
+  check('url-hash bookmark present', res.hash.startsWith('#grid='), res.hash.slice(0, 24));
+  const hashState = (() => {
+    try { return JSON.parse(Buffer.from(res.hash.slice('#grid='.length), 'base64url').toString()); }
+    catch { return null; }
+  })();
+  check('bookmark encodes resilience view and hazard',
+    hashState?.v === 'resilience' && hashState?.hz === 'heatwave', JSON.stringify({ v: hashState?.v, hz: hashState?.hz }));
+  await shot('resilience.png');
+  check('resilience screenshot written', true, 'docs/resilience.png');
+
+  // Hazard preset switch: storm trips the east feeders and reruns all six runs.
+  await realClick('[data-action="hazard:storm"]');
+  await waitFor(`document.querySelector('[data-action="hazard:storm"]').getAttribute('aria-pressed') === 'true'`, 'storm hazard');
+  const storm = await evalValue(`(() => ({
+    pressed: document.querySelector('[data-action="hazard:storm"]').getAttribute('aria-pressed'),
+    caption: document.querySelector('#resWrap caption')?.textContent ?? '',
+    rows: document.querySelectorAll('#resWrap tbody tr').length,
+  }))()`);
+  check('storm hazard switches and rerenders', storm.pressed === 'true' && storm.rows === 6
+    && storm.caption.includes('Storm-Wind Front'), storm.caption.slice(0, 60));
+
+  // Budget cap marks out-of-reach measures without hiding them.
+  await evalValue(`(() => {
+    const n = document.querySelector('#budgetRange');
+    n.value = '4';
+    n.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  const budget = await evalValue(`(() => ({
+    out: document.querySelector('#budgetOut').textContent,
+    capped: document.querySelectorAll('#resWrap tr.is-unaffordable').length,
+    marks: document.querySelectorAll('#resWrap .mark.peak').length,
+  }))()`);
+  check('budget cap output updates', budget.out === '$4.0M', budget.out);
+  check('measures above cap are marked, still visible', budget.capped === 3 && budget.marks === 3,
+    `${budget.capped} rows / ${budget.marks} marks`);
+
+  // Selecting an intervention redraws the timeline against the baseline.
+  const ivIndex = await evalValue(`(() => {
+    const btns = Array.from(document.querySelectorAll('#resWrap .iv-btn'));
+    return btns.findIndex(b => b.getAttribute('data-action') === 'iv:underground');
+  })()`);
+  check('underground row exists', ivIndex >= 0, `index ${ivIndex}`);
+  await realClick('#resWrap .iv-btn', ivIndex);
+  const ivSel = await evalValue(`(() => ({
+    pressed: document.querySelectorAll('#resWrap .iv-btn')[${ivIndex}].getAttribute('aria-pressed'),
+    aria: document.querySelector('#socWrap svg')?.getAttribute('aria-label') ?? '',
+  }))()`);
+  check('underground intervention selected for timeline',
+    ivSel.pressed === 'true' && ivSel.aria.includes('Undergrounding'), ivSel.aria.slice(0, 80));
+
+  // Timeline hour cells drive the shared hour state.
+  await realClick('.soc-hour-btn', 14);
+  const socHour = await evalValue(`(() => ({
+    hour: document.querySelector('#hourNum').value,
+    out: document.querySelector('#hourOut').textContent,
+  }))()`);
+  check('timeline hour cell commits the hour', socHour.hour === '14' && socHour.out === '14:00',
+    `${socHour.hour}/${socHour.out}`);
+
+  // Self-test button reruns and re-renders the result list.
+  await realClick('#selftestBtn');
+  await sleep(300);
+  const st = await evalValue(`(() => ({
+    sum: document.querySelector('#selftestSum').textContent,
+    lis: document.querySelectorAll('#selftestList li').length,
+    fails: document.querySelectorAll('#selftestList li.is-fail').length,
+    passTags: document.querySelectorAll('#selftestList .st-pass').length,
+  }))()`);
+  check('self-test button reruns all checks',
+    st.lis >= 30 && st.fails === 0 && st.passTags === st.lis && /checks pass/.test(st.sum),
+    `${st.sum} (${st.lis} items, ${st.fails} fails)`);
+
+  // Signed exports download and verify; a one-byte tamper is caught.
+  await cdp.send('Page.setDownloadBehavior',
+    { behavior: 'allow', downloadPath: profile, eventsEnabled: false }, sessionId);
+  const resFind = async (suffix, tries = 50) => {
+    for (let i = 0; i < tries; i++) {
+      const names = await readdir(profile).catch(() => []);
+      const hit = names.find(n => n.endsWith(suffix) && !n.endsWith('.crdownload'));
+      if (hit) return join(profile, hit);
+      await sleep(100);
+    }
+    return null;
+  };
+  await realClick('#resJsonBtn');
+  const resJsonFile = await resFind('-resilience-storm.json');
+  check('signed resilience JSON downloads', resJsonFile !== null, resJsonFile ?? 'none');
+  const { readFile } = await import('node:fs/promises');
+  await evalValue(`document.querySelector('.verify-box').open = true; true`);
+  if (resJsonFile) {
+    const text = await readFile(resJsonFile, 'utf8');
+    await evalValue(`window.__vt = ${JSON.stringify(text)}; document.querySelector('#verifyText').value = window.__vt; true`);
+    await realClick('#verifyBtn');
+    const verified = await evalValue(`(() => ({
+      out: document.querySelector('#verifyOut').textContent,
+      cls: document.querySelector('#verifyOut').className,
+    }))()`);
+    check('pasted export digest verifies', verified.cls === 'ok' && verified.out.includes('DIGEST OK'),
+      verified.out.slice(0, 60));
+    const tampered = text.replace('"storm"', '"ztorm"');
+    await evalValue(`window.__vt = ${JSON.stringify(tampered)}; document.querySelector('#verifyText').value = window.__vt; true`);
+    await realClick('#verifyBtn');
+    const tamper = await evalValue(`(() => ({
+      out: document.querySelector('#verifyOut').textContent,
+      cls: document.querySelector('#verifyOut').className,
+    }))()`);
+    check('modified export is detected', tamper.cls === 'bad' && tamper.out.includes('DIGEST MISMATCH'),
+      tamper.out.slice(0, 60));
+  }
+  await realClick('#resCsvBtn');
+  const resCsvFile = await resFind('-resilience-storm.csv');
+  check('signed resilience CSV downloads', resCsvFile !== null, resCsvFile ?? 'none');
+  if (resCsvFile) {
+    const text = await readFile(resCsvFile, 'utf8');
+    await evalValue(`window.__vt = ${JSON.stringify(text)}; document.querySelector('#verifyText').value = window.__vt; true`);
+    await realClick('#verifyBtn');
+    const v = await evalValue(`document.querySelector('#verifyOut').textContent`);
+    check('CSV export verifies', v.includes('DIGEST OK · csv'), v.slice(0, 50));
+  }
+  await realClick('#resMdBtn');
+  const resMdFile = await resFind('-resilience-storm.md');
+  check('signed markdown report downloads', resMdFile !== null, resMdFile ?? 'none');
+  if (resMdFile) {
+    const text = await readFile(resMdFile, 'utf8');
+    await evalValue(`window.__vt = ${JSON.stringify(text)}; document.querySelector('#verifyText').value = window.__vt; true`);
+    await realClick('#verifyBtn');
+    const v = await evalValue(`document.querySelector('#verifyOut').textContent`);
+    check('markdown report verifies', v.includes('DIGEST OK · md'), v.slice(0, 50));
+  }
+
+  // Deep-link bookmark replay: a crafted hash drives scenario, hour, view and hazard.
+  const bookmark = 'grid=' + Buffer.from(JSON.stringify(
+    { s: 'freeze', h: 6, v: 'resilience', hz: 'freeze', iv: 'package', bg: 15 })).toString('base64url');
+  await cdp.send('Page.navigate', { url: `${BASE}#${bookmark}` }, sessionId);
+  await waitFor(`document.querySelector('[data-action="hazard:freeze"]')?.getAttribute('aria-pressed') === 'true'`, 'freeze hazard from hash');
+  const link = await evalValue(`(() => ({
+    hour: document.querySelector('#hourOut').textContent,
+    scenario: document.querySelector('#scenarioSel').value,
+    resilience: !document.querySelector('#view-resilience').hidden,
+    freezePressed: document.querySelector('[data-action="hazard:freeze"]').getAttribute('aria-pressed'),
+    ivPressed: document.querySelector('#resWrap .iv-btn[data-action="iv:package"]')?.getAttribute('aria-pressed'),
+  }))()`);
+  check('bookmark replay applies hour scenario view and hazard',
+    link.hour === '06:00' && link.scenario === 'freeze' && link.resilience === true
+    && link.freezePressed === 'true' && link.ivPressed === 'true',
+    JSON.stringify(link));
   await realClick('[data-view="network"]');
 
   // ---- print: single page ----
@@ -433,6 +630,40 @@ try {
   await realClick('#mapList [data-action="sel:bus:hospital"]');
   const hospServed = await evalValue(dlValue(`'Served'`));
   check('hospital island served by battery', parseFloat(hospServed) > 0, hospServed);
+
+  // ---- resilience view at 390x844 ----
+  await realClick('[data-view="resilience"]');
+  await waitFor(`!!document.querySelector('#resWrap table tbody tr')`, 'comparator at 390');
+  const mobRes = await evalValue(`(() => {
+    const cw = document.documentElement.clientWidth;
+    const overflowers = [];
+    for (const n of document.querySelectorAll('#view-resilience *')) {
+      if (n.closest('.table-wrap')) continue; // internal horizontal scroll is intended
+      const r = n.getBoundingClientRect();
+      if (r.right > cw + 1 || r.left < -1) {
+        const cls = typeof n.className === 'string' ? n.className : (n.className?.baseVal ?? '');
+        overflowers.push(n.tagName.toLowerCase() + '.' + cls);
+      }
+      if (overflowers.length >= 5) break;
+    }
+    const hz = Array.from(document.querySelectorAll('#hazardRow button'));
+    const wrap = document.querySelector('#resWrap');
+    return {
+      overflow: document.documentElement.scrollWidth > cw + 1,
+      overflowers,
+      hazardFit: hz.every(b => b.getBoundingClientRect().right <= cw + 1),
+      wrapFits: wrap.getBoundingClientRect().right <= cw + 1,
+      wrapScrolls: wrap.scrollWidth > wrap.clientWidth,
+      socSvg: !!document.querySelector('#socWrap svg'),
+      rows: document.querySelectorAll('#resWrap tbody tr').length,
+    };
+  })()`);
+  check('no body overflow at 390 in resilience view', mobRes.overflow === false, (mobRes.overflowers ?? []).join(' | '));
+  check('hazard buttons fit 390 width', mobRes.hazardFit === true);
+  check('comparator table stays inside its scroll wrap at 390',
+    mobRes.rows === 6 && mobRes.wrapFits === true && mobRes.wrapScrolls === true);
+  check('survival timeline renders at 390', mobRes.socSvg === true);
+  await realClick('[data-view="network"]');
 
   // ---- wire-level assertions ----
   const external = cdp.requests.filter(u =>

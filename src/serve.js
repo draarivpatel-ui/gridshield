@@ -24,7 +24,11 @@ const ROUTES = new Map([
   ['/src/dispatch.js', { file: 'src/dispatch.js', type: JS }],
   ['/src/powerflow.js', { file: 'src/powerflow.js', type: JS }],
   ['/src/contingency.js', { file: 'src/contingency.js', type: JS }],
-  ['/src/exports.js', { file: 'src/exports.js', type: JS }]
+  ['/src/exports.js', { file: 'src/exports.js', type: JS }],
+  ['/src/sha256.js', { file: 'src/sha256.js', type: JS }],
+  ['/src/resilience.js', { file: 'src/resilience.js', type: JS }],
+  ['/src/state.js', { file: 'src/state.js', type: JS }],
+  ['/src/selftest.js', { file: 'src/selftest.js', type: JS }]
 ]);
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

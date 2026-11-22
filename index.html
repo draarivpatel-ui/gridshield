@@ -43,6 +43,7 @@
         <button type="button" data-view="network" data-action="view-network" aria-pressed="true">Network</button>
         <button type="button" data-view="n1" data-action="view-n1" aria-pressed="false">N-1 cases</button>
         <button type="button" data-view="dispatch" data-action="view-dispatch" aria-pressed="false">24-hour dispatch</button>
+        <button type="button" data-view="resilience" data-action="view-resilience" aria-pressed="false">Resilience</button>
       </div>
     </div>
     <div class="rail-row rail-ops">
@@ -123,6 +124,67 @@
           <summary>Hourly table</summary>
           <div class="table-wrap" id="dispWrap" tabindex="0" aria-label="Hourly dispatch results, scrollable table"></div>
         </details>
+      </div>
+    </section>
+    <section class="view-panel" id="view-resilience" hidden aria-labelledby="resTitle">
+      <div class="deck-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 id="resTitle">Resilience investment comparator</h2>
+          </div>
+          <div class="hazard-row" id="hazardRow" role="group" aria-label="Hazard scenario"></div>
+          <div class="budget-row">
+            <label for="budgetRange">Capex budget cap</label>
+            <input type="range" id="budgetRange" min="0" max="15" step="0.5" value="15" aria-describedby="budgetHint">
+            <output id="budgetOut" for="budgetRange">$15.0M</output>
+            <span class="budget-hint" id="budgetHint">Rows over the cap stay visible but are marked out of reach.</span>
+          </div>
+          <div class="table-wrap" id="resWrap" tabindex="0" aria-label="Investment comparison, scrollable table"></div>
+          <p class="res-note" id="resNote"></p>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>24-hour battery survival timeline</h2>
+          </div>
+          <div class="soc-wrap" id="socWrap"></div>
+          <div id="socStats" class="stats"></div>
+          <details class="rows-details">
+            <summary>Survival table</summary>
+            <div class="table-wrap" id="socWrapTable" tabindex="0" aria-label="Hourly survival results, scrollable table"></div>
+          </details>
+        </div>
+      </div>
+      <div class="deck-grid res-lower">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Checksummed exports &amp; replay check</h2>
+          </div>
+          <div class="exports res-exports" role="group" aria-label="Resilience exports">
+            <button type="button" class="btn" id="resJsonBtn" data-action="res-json">Resilience JSON</button>
+            <button type="button" class="btn" id="resCsvBtn" data-action="res-csv">Resilience CSV</button>
+            <button type="button" class="btn" id="resMdBtn" data-action="res-md">Markdown report</button>
+          </div>
+          <details class="verify-box">
+            <summary>Check an export</summary>
+            <p class="verify-note">Paste a GridShield JSON, CSV or Markdown export. Its checksum is recomputed live in this page. It catches accidental edits and corruption; anyone can recompute it, so it does not prove who wrote the file.</p>
+            <textarea id="verifyText" rows="5" spellcheck="false" aria-label="Export text to check"></textarea>
+            <div class="verify-row">
+              <button type="button" class="btn" id="verifyBtn" data-action="verify">Check digest</button>
+              <p id="verifyOut" role="status"></p>
+            </div>
+          </details>
+          <p class="res-note">Each export carries a pure-JS FIPS 180-4 SHA-256 digest over its contents: a reproducibility checksum, not a legal signature or attestation. It detects accidental edits and corruption, but it is unkeyed, so anyone can recompute it for a modified file. Recomputed locally in this page; nothing leaves the browser.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Self-tests</h2>
+          </div>
+          <div class="verify-row selftest-head">
+            <button type="button" class="btn primary" id="selftestBtn" data-action="selftest">Run self-tests</button>
+            <p id="selftestSum" role="status"></p>
+          </div>
+          <ul class="selftest-list" id="selftestList"></ul>
+        </div>
       </div>
     </section>
   </section>

@@ -1,9 +1,21 @@
 import { scenarios, defaultOptions, evaluate } from './dispatch.js';
 import { BALANCE_LIMIT } from './powerflow.js';
-import { dispatchCSV, contingencyCSV, auditBundle } from './exports.js';
+import { dispatchCSV, contingencyCSV, auditBundle, resilienceCSV, resilienceJSON,
+  resilienceMarkdown, verifySignedText } from './exports.js';
+import { CAPEX_NOTE, CUSTOMER_NOTE, HAZARDS, HAZARD_BY_ID, INTERVENTION_BY_ID, compareInvestments,
+  hazardScenarioOf } from './resilience.js';
+import { runSelfTests } from './selftest.js';
+import { decodeHash, encodeHash } from './state.js';
 let scenario = scenarios[0], options = defaultOptions(scenario), hour = scenario.focusHour, view = 'network';
 // Re-evaluate only on options/hour changes, not from tab/selection-only moves.
 let report = evaluate(scenario, options, hour);
+
+// Resilience workbench state: hazard comparator selection, budget cap, and the
+// intervention drawn on the survival timeline. Comparator results cache by
+// hazard; affordability is a pure render-time flag on top.
+let resHazard = 'heatwave', resBudget = 15, resIntervention = 'package';
+const resCache = new Map();
+let selftestResult = null;
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const VIEWBOX = { w: 800, h: 420 };
@@ -28,7 +40,7 @@ const isNum = Number.isFinite;
 
 /* ---------- focus tracking ---------- */
 
-const FOCUS_SCOPES = '#mapList, #dispWrap, #traceStrip, #insBody';
+const FOCUS_SCOPES = '#mapList, #dispWrap, #traceStrip, #insBody, #resWrap, #socWrapTable, #hazardRow';
 
 function focusedAction() {
   const a = document.activeElement;
@@ -252,6 +264,71 @@ function resetControls() {
   reevaluate();
   renderAll();
   announce('Controls reset to preset investments');
+}
+
+/* ---------- url-hash bookmarking ---------- */
+
+function hashState() {
+  const o = {
+    weatherize: options.weatherize, islandHospital: options.islandHospital, demandResponse: options.demandResponse,
+    batteryMW: options.batteryMW, batteryMWh: options.batteryMWh,
+    loadEdits: options.loadEdits, lineOverrides: options.lineOverrides, generatorOverrides: options.generatorOverrides,
+  };
+  return { scenario: scenario.id, hour, view, options: o,
+    hazard: resHazard, intervention: resIntervention, budget: resBudget };
+}
+
+function updateHash() {
+  const next = `#${encodeHash(hashState())}`;
+  if (next !== location.hash) history.replaceState(null, '', next);
+}
+
+// Returns true when the hash carried a usable bookmark.
+function applyHash(hash) {
+  const decoded = decodeHash(hash);
+  if (!decoded.ok) return false;
+  const st = decoded.state;
+  if (st.scenario) {
+    const found = scenarios.find(s => s.id === st.scenario);
+    if (found) scenario = found;
+  }
+  options = defaultOptions(scenario);
+  if (st.options) {
+    const o = st.options;
+    options.weatherize = o.weatherize === true;
+    options.islandHospital = o.islandHospital === true;
+    options.demandResponse = o.demandResponse === true;
+    options.batteryMW = isNum(o.batteryMW) ? o.batteryMW : 0;
+    options.batteryMWh = isNum(o.batteryMWh) ? o.batteryMWh : 0;
+    options.loadEdits = o.loadEdits ?? {};
+    options.lineOverrides = o.lineOverrides ?? {};
+    options.generatorOverrides = o.generatorOverrides ?? {};
+  }
+  hour = Number.isInteger(st.hour) ? st.hour : scenario.focusHour;
+  if (st.view) view = st.view;
+  if (st.hazard && HAZARD_BY_ID.has(st.hazard)) resHazard = st.hazard;
+  if (st.intervention && INTERVENTION_BY_ID.has(st.intervention)) resIntervention = st.intervention;
+  if (isNum(st.budget)) resBudget = Math.min(15, Math.max(0, st.budget));
+  return true;
+}
+
+function promoteDeck() {
+  const stage = document.querySelector('.stage');
+  const deck = $('#deck');
+  if (view === 'network') stage.after(deck); else stage.before(deck);
+}
+
+function applyStateFromHash() {
+  if (!applyHash(location.hash)) return;
+  selected = null;
+  caseSel = null;
+  indexScenario();
+  reevaluate();
+  buildBoard();
+  buildOverrides();
+  promoteDeck();
+  renderAll();
+  announce(`Bookmark applied: ${scenario.name}, hour ${hh(hour)}`);
 }
 
 /* ---------- circuit board ---------- */
@@ -1108,6 +1185,328 @@ function renderDispatch() {
   tableWrap.append(table);
 }
 
+/* ---------- deck: resilience view ---------- */
+
+function resCompute() {
+  if (!resCache.has(resHazard)) resCache.set(resHazard, compareInvestments(resHazard));
+  return resCache.get(resHazard);
+}
+
+const fmtPct = v => isNum(v) ? `${(v * 100).toFixed(1)}%` : 'n/a';
+const fmtSigned = (v, digits = 1) => isNum(v) ? `${v > 0 ? '+' : ''}${v.toFixed(digits)}` : 'n/a';
+
+function deltaCell(v, digits = 1, unit = '') {
+  if (!isNum(v)) return el('span', null, '—');
+  const s = el('span', { class: v > 0 ? 'pos' : v < 0 ? 'neg' : '' }, `${fmtSigned(v, digits)}${unit}`);
+  return s;
+}
+
+function buildHazardRow() {
+  const row = $('#hazardRow');
+  row.textContent = '';
+  for (const hz of HAZARDS) {
+    const b = el('button', {
+      type: 'button', 'data-action': `hazard:${hz.id}`,
+      'aria-pressed': String(hz.id === resHazard), title: hz.description,
+    }, hz.name);
+    b.addEventListener('click', () => {
+      if (resHazard === hz.id) return;
+      resHazard = hz.id;
+      renderResilience();
+      updateHash();
+      announce(`Hazard ${hz.name}`);
+    });
+    row.append(b);
+  }
+}
+
+function renderComparator(cmp) {
+  const wrap = $('#resWrap');
+  const note = $('#resNote');
+  wrap.textContent = '';
+  const affordable = def => def.capexMillions <= resBudget;
+
+  const table = el('table', { class: 'data' });
+  table.append(el('caption', null,
+    `${cmp.hazard.name} · ${cmp.hazard.windowText}. Deltas compare each intervention with the baseline grid at the same load and weather.`));
+  const thead = el('thead');
+  const htr = el('tr');
+  for (const h of ['Intervention', 'Capex', 'Unserved MWh', 'Avoided MWh', 'Crit uptime', 'Crit MWh avoided',
+    'Cust-hrs avoided', 'Cust-hrs/$1M', 'Peak margin', 'Cascade trips', 'N-2 crit pairs']) {
+    htr.append(el('th', { scope: 'col' }, h));
+  }
+  thead.append(htr);
+  table.append(thead);
+  const tbody = el('tbody');
+
+  for (const run of cmp.runs) {
+    const m = run.metrics, d = run.delta, isBase = run.def.id === 'baseline';
+    const tr = el('tr');
+    if (!affordable(run.def)) tr.classList.add('is-unaffordable');
+    const nameTd = el('td');
+    const btn = el('button', {
+      type: 'button', class: `iv-btn${resIntervention === run.def.id ? ' is-sel' : ''}`,
+      'data-action': `iv:${run.def.id}`, 'aria-pressed': String(resIntervention === run.def.id),
+      title: `${run.def.description} Select to draw this run on the survival timeline.`,
+    });
+    btn.append(el('span', { class: 'iv-dot', 'aria-hidden': 'true' }), document.createTextNode(run.def.name));
+    btn.addEventListener('click', () => {
+      resIntervention = run.def.id;
+      renderResilience();
+      updateHash();
+      announce(`${run.def.name} drawn on the survival timeline`);
+    });
+    nameTd.append(btn);
+    if (!affordable(run.def)) nameTd.append(el('span', { class: 'mark peak' }, 'over cap'));
+    tr.append(nameTd);
+
+    const capex = el('td', { class: 'num' });
+    capex.append(el('span', { class: 'capex-badge' }, run.def.capexMillions ? `$${run.def.capexMillions.toFixed(1)}M` : '—'));
+    tr.append(capex);
+    tr.append(el('td', { class: 'num' }, m ? fmt1(m.unservedMWh) : 'fail'));
+    const tdAvoid = el('td', { class: 'num' });
+    tdAvoid.append(isBase ? el('span', null, '—') : deltaCell(d?.unservedReductionMWh, 1, ''));
+    tr.append(tdAvoid);
+    const tdUp = el('td', { class: 'num' });
+    tdUp.append(document.createTextNode(m ? fmtPct(m.criticalUptime) : 'n/a'));
+    if (!isBase && isNum(d?.uptimeDelta)) tdUp.append(el('span', { class: d.uptimeDelta > 0 ? ' pos' : d.uptimeDelta < 0 ? ' neg' : '' }, ` ${fmtPts(d.uptimeDelta)}`));
+    tr.append(tdUp);
+    const tdMwh = el('td', { class: 'num' });
+    tdMwh.append(isBase ? el('span', null, '—') : deltaCell(d?.criticalMWhAvoided, 1));
+    tr.append(tdMwh);
+    const tdHrs = el('td', { class: 'num' });
+    tdHrs.append(isBase ? el('span', null, '—') : deltaCell(d?.criticalCustomerHoursAvoided, 0));
+    tr.append(tdHrs);
+    tr.append(el('td', { class: 'num' }, isBase ? '—' : isNum(d?.savedPerMillion) ? d.savedPerMillion.toFixed(2) : 'n/a'));
+    const tdMar = el('td', { class: 'num' });
+    tdMar.append(document.createTextNode(m ? fmtPct(m.peakMargin) : 'n/a'));
+    if (!isBase && isNum(d?.marginDeltaPts)) tdMar.append(el('span', { class: d.marginDeltaPts > 0 ? ' pos' : d.marginDeltaPts < 0 ? ' neg' : '' }, ` ${fmtPts(d.marginDeltaPts)}`));
+    tr.append(tdMar);
+    tr.append(el('td', { class: 'num' }, m ? `${m.cascadeTrips}${!isBase && d ? ` (${d.containment} contained)` : ''}` : 'n/a'));
+    const tdN2 = el('td', { class: 'num' }, run.n2 ? `${run.n2.criticalLoss}/${run.n2.total}` : 'n/a');
+    if (run.n2?.paradox) {
+      tdN2.title = `${run.n2.paradox} induced-islanding pair(s): a second fault sheds less than the worse of its two single faults`;
+      tdN2.append(el('span', { class: 'lim-note' }, ` (${run.n2.paradox} iso)`));
+    }
+    tr.append(tdN2);
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  wrap.append(table);
+
+  note.textContent = '';
+  note.append(document.createTextNode(
+    `${cmp.hazard.description} N-2 pairs are evaluated at ${hh(cmp.scenario.focusHour)}; `
+    + '"critical pairs" lose tier-1 demand. Pair totals differ between interventions because islanding and undergrounding change the in-service asset count. '
+    + '"iso" marks pairs where a second fault sheds less than the worse of its two single faults (induced islanding). '));
+  note.append(el('span', { class: 'lim-note' }, `${CAPEX_NOTE} ${CUSTOMER_NOTE}`));
+}
+
+function renderSocTimeline(cmp) {
+  const wrap = $('#socWrap');
+  const stats = $('#socStats');
+  const tableWrap = $('#socWrapTable');
+  wrap.textContent = '';
+  stats.textContent = '';
+  tableWrap.textContent = '';
+
+  const base = cmp.runs[0];
+  const pick = cmp.runs.find(r => r.def.id === resIntervention) ?? base;
+  const sel = pick.day?.rows?.length ? pick : base;
+  const rowsB = base.day.rows, rowsS = sel.day.rows;
+  const capB = base.options.batteryMWh || 0, capS = sel.options.batteryMWh || 0;
+
+  const W = 720, H = 252, ML = 46, MR = 46, MT = 14, MB = 26;
+  const iw = W - ML - MR, ih = H - MT - MB;
+  const maxMW = Math.max(1e-6,
+    ...rowsB.map(r => Math.max(r.demandMW, r.generationMW ?? 0)),
+    ...rowsS.map(r => Math.max(r.demandMW, r.generationMW ?? 0, r.dischargeMW)));
+  const niceSteps = [5, 10, 20, 25, 50, 100, 200, 400];
+  const step = niceSteps.find(s => maxMW / s <= 5) ?? 500;
+  const yMax = Math.ceil(maxMW * 1.06 / step) * step;
+  const X = h => ML + ((h + 0.5) / 24) * iw;
+  const X0 = h => ML + (h / 24) * iw;
+  const Y = v => MT + ih - (v / yMax) * ih;
+  const Yp = f => MT + ih - f * ih;
+
+  const svg = se('svg', {
+    viewBox: `0 0 ${W} ${H}`, role: 'img',
+    'aria-label': `24-hour survival timeline under ${cmp.hazard.name}. Baseline grid compared with ${sel.def.name}.`,
+  });
+  const g = se('g');
+  for (let v = 0; v <= yMax; v += step) {
+    g.append(se('line', { x1: ML, y1: Y(v), x2: W - MR, y2: Y(v), class: v === 0 ? 'chart-axis' : 'chart-grid' }));
+    g.append(se('text', { x: ML - 6, y: Y(v) + 3, 'text-anchor': 'end', class: 'chart-tick' }, String(v)));
+  }
+  for (const p of [0, 25, 50, 75, 100]) {
+    g.append(se('text', { x: W - MR + 8, y: Yp(p / 100) + 3, 'text-anchor': 'start', class: 'chart-tick-soc' }, `${p}%`));
+  }
+  for (const h of [0, 6, 12, 18, 23]) {
+    g.append(se('text', { x: X0(h), y: H - 10, 'text-anchor': 'middle', class: 'chart-tick' }, `${h}:00`));
+  }
+  g.append(se('text', { x: 8, y: MT - 2, class: 'chart-tick' }, 'MW'));
+  g.append(se('text', { x: W - 40, y: MT - 2, class: 'chart-tick-soc' }, 'SoC'));
+  if (capB || capS) {
+    g.append(se('line', { class: 'soc-floor', x1: ML, y1: Yp(0.10), x2: W - MR, y2: Yp(0.10) }));
+    g.append(se('text', { x: ML + 4, y: Yp(0.10) - 4, class: 'soc-tag' }, '10% reserve floor'));
+  }
+
+  const pts = (rows, f, mapX = X, mapY = Y) => rows.map(r => chartPoint(mapX(r.hour), mapY(f(r)))).join(' ');
+  g.append(se('polyline', { class: 'soc-demand-base', points: pts(rowsB, r => r.demandMW) }));
+  g.append(se('polyline', { class: 'soc-gen-base', points: pts(rowsB, r => r.generationMW ?? 0) }));
+  const genPts = pts(rowsS, r => r.generationMW ?? 0);
+  g.append(se('polygon', { class: 'soc-gen', points: `${genPts} ${X(23).toFixed(2)} ${Y(0).toFixed(2)} ${X(0).toFixed(2)} ${Y(0).toFixed(2)}` }));
+  g.append(se('polyline', { class: 'soc-demand', points: pts(rowsS, r => r.demandMW) }));
+  g.append(se('polygon', { class: 'soc-shed',
+    points: `${pts(rowsS, r => r.demandMW)} ${[...rowsS].reverse().map(r => chartPoint(X(r.hour), Y(r.servedMW))).join(' ')}` }));
+  g.append(se('polyline', { class: 'soc-ren', points: pts(rowsS, r => r.renewableMW ?? 0) }));
+  g.append(se('polyline', { class: 'soc-dis', points: pts(rowsS, r => r.dischargeMW) }));
+  if (capB) g.append(se('polyline', { class: 'soc-soc-base', points: pts(rowsB, r => r.socEndMWh / capB, X, Yp) }));
+  if (capS) g.append(se('polyline', { class: 'soc-soc', points: pts(rowsS, r => r.socEndMWh / capS, X, Yp) }));
+
+  for (const [rows, cap, cls, tag] of [[rowsB, capB, 'soc-exh', 'baseline'], [rowsS, capS, 'soc-exh', sel.def.id]]) {
+    if (!cap) continue;
+    const m = (rows === rowsB ? base : sel).metrics;
+    if (m?.exhaustHour === null || m?.exhaustHour === undefined) continue;
+    g.append(se('rect', { class: 'soc-exh-fill', x: X0(m.exhaustHour), y: MT, width: X0(24) - X0(m.exhaustHour), height: ih }));
+    g.append(se('line', { class: cls, x1: X0(m.exhaustHour), y1: MT, x2: X0(m.exhaustHour), y2: MT + ih }));
+    g.append(se('text', { x: Math.min(X0(m.exhaustHour) + 4, W - MR - 70), y: MT + ih - 6, class: 'soc-tag' },
+      `${tag === 'baseline' ? 'Baseline' : 'Selected'} reserve floor ${hh(m.exhaustHour)}`));
+  }
+  g.append(se('line', { class: 'soc-now', x1: X(hour), y1: MT, x2: X(hour), y2: MT + ih }));
+  svg.append(g);
+  wrap.append(svg);
+
+  const ui = el('div', { class: 'soc-ui' });
+  for (let h = 0; h < 24; h++) {
+    const b = el('button', {
+      type: 'button', class: 'soc-hour-btn', 'data-action': `hour:${h}`,
+      'aria-label': `Hour ${hh(h)}: baseline shed ${fmt1(rowsB[h]?.shedMW)} MW${capB ? `, baseline SoC ${fmtPct(rowsB[h]?.socEndMWh / capB)}` : ''}; selected shed ${fmt1(rowsS[h]?.shedMW)} MW${capS ? `, selected SoC ${fmtPct(rowsS[h]?.socEndMWh / capS)}` : ''}`,
+    });
+    b.style.left = `${(X(h) / W) * 100}%`;
+    b.style.width = `${(iw / 24 / W) * 100}%`;
+    b.title = `${hh(h)} — jump to this hour`;
+    b.addEventListener('click', () => commitHour(h));
+    ui.append(b);
+  }
+  wrap.append(ui);
+
+  const legend = el('div', { class: 'chart-legend' });
+  const item = (cls, label) => {
+    const s = el('span');
+    s.append(el('i', { class: `lsw ${cls}`, 'aria-hidden': 'true' }), document.createTextNode(label));
+    return s;
+  };
+  legend.append(
+    item('lsw-demand', 'Demand (selected)'),
+    item('lsw-gen', 'Generation (selected)'),
+    item('lsw-ren', 'Renewables (selected)'),
+    item('lsw-dis', 'Battery discharge (selected)'),
+    item('lsw-shed', 'Shed band'),
+    item('lsw-soc', `SoC (${sel.def.id})`),
+    item('lsw-socbase', 'Baseline series'),
+    item('lsw-exh', 'Reserve floor hit')
+  );
+  wrap.append(legend);
+
+  const stat = (k, v, d) => {
+    const s = el('div', { class: 'stat' });
+    s.append(el('div', { class: 'k' }, k), el('div', { class: 'v' }, v));
+    if (d) s.append(el('div', { class: 'd' }, d));
+    return s;
+  };
+  const exh = (run, cap) => !cap ? 'no storage'
+    : run.metrics?.exhaustHour === null || run.metrics?.exhaustHour === undefined ? 'reserve holds 24h'
+      : `floor hit ${hh(run.metrics.exhaustHour)}`;
+  const grid = el('div', { class: 'stats' });
+  grid.append(
+    stat('Baseline reserve', exh(base, capB), capB ? `${fmt1(capB)} MWh nameplate` : 'baseline carries no battery'),
+    stat(`${sel.def.name} reserve`, exh(sel, capS), capS ? `${fmt1(capS)} MWh nameplate` : 'no battery in this measure'),
+    stat('Unserved energy', fmtMWh(sel.metrics?.unservedMWh), `baseline ${fmtMWh(base.metrics?.unservedMWh)}`),
+    stat('Critical uptime', fmtPct(sel.metrics?.criticalUptime), `baseline ${fmtPct(base.metrics?.criticalUptime)}`)
+  );
+  stats.append(grid);
+
+  const table = el('table', { class: 'data' });
+  const thead = el('thead');
+  const htr = el('tr');
+  for (const h of ['Hour', 'Base shed MW', 'Base SoC', 'Sel shed MW', 'Sel dis MW', 'Sel SoC', 'Sel SoC %']) {
+    htr.append(el('th', { scope: 'col' }, h));
+  }
+  thead.append(htr);
+  table.append(thead);
+  const tbody = el('tbody');
+  for (let h = 0; h < 24; h++) {
+    const tr = el('tr');
+    if (h === hour) tr.classList.add('is-sel');
+    tr.append(el('td', null, hh(h)));
+    tr.append(el('td', { class: 'num' }, fmt1(rowsB[h]?.shedMW)));
+    tr.append(el('td', { class: 'num' }, capB ? fmtPct(rowsB[h]?.socEndMWh / capB) : '—'));
+    tr.append(el('td', { class: 'num' }, fmt1(rowsS[h]?.shedMW)));
+    tr.append(el('td', { class: 'num' }, fmt1(rowsS[h]?.dischargeMW)));
+    tr.append(el('td', { class: 'num' }, capS ? fmt1(rowsS[h]?.socEndMWh) : '—'));
+    tr.append(el('td', { class: 'num' }, capS ? fmtPct(rowsS[h]?.socEndMWh / capS) : '—'));
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  tableWrap.append(table);
+}
+
+function renderSelfTests() {
+  const list = $('#selftestList');
+  const sum = $('#selftestSum');
+  list.textContent = '';
+  if (!selftestResult) {
+    sum.textContent = 'Not run yet';
+    sum.removeAttribute('class');
+    return;
+  }
+  const r = selftestResult;
+  sum.textContent = r.ok ? `${r.pass} of ${r.checks.length} checks pass` : `${r.fail} of ${r.checks.length} checks failing`;
+  sum.className = r.ok ? 'ok' : 'bad';
+  for (const c of r.checks) {
+    const li = el('li', { class: c.ok ? '' : 'is-fail' });
+    li.append(el('span', { class: `st-tag ${c.ok ? 'st-pass' : 'st-fail'}` }, c.ok ? 'PASS' : 'FAIL'));
+    const body = el('span');
+    body.append(document.createTextNode(c.name));
+    if (c.detail) body.append(el('div', { class: 'st-detail' }, c.detail));
+    li.append(body);
+    list.append(li);
+  }
+}
+
+let selftestScheduled = false;
+
+function renderResilience() {
+  const cmp = resCompute();
+  if (!selftestResult && !selftestScheduled) {
+    selftestScheduled = true;
+    setTimeout(() => {
+      selftestResult = runSelfTests();
+      if (view === 'resilience') renderSelfTests();
+    }, 50);
+  }
+  for (const b of document.querySelectorAll('#hazardRow button[data-action]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.action === `hazard:${resHazard}`));
+  }
+  $('#budgetOut').textContent = `$${resBudget.toFixed(1)}M`;
+  const range = $('#budgetRange');
+  if (document.activeElement !== range) range.value = String(resBudget);
+  if (!cmp.ok || !cmp.runs.length || !cmp.runs[0].day?.rows?.length) {
+    $('#resWrap').textContent = '';
+    $('#resWrap').append(el('p', { class: 'res-note' }, `Comparison failed: ${cmp.reason ?? 'a run did not solve'}`));
+    $('#resNote').textContent = '';
+    $('#socWrap').textContent = '';
+    $('#socStats').textContent = '';
+    $('#socWrapTable').textContent = '';
+    renderSelfTests();
+    return;
+  }
+  renderComparator(cmp);
+  renderSocTimeline(cmp);
+  renderSelfTests();
+}
+
 /* ---------- controls ---------- */
 
 function buildOverrides() {
@@ -1206,6 +1605,7 @@ function syncControls() {
   $('#view-network').hidden = view !== 'network';
   $('#view-n1').hidden = view !== 'n1';
   $('#view-dispatch').hidden = view !== 'dispatch';
+  $('#view-resilience').hidden = view !== 'resilience';
 }
 
 /* ---------- print brief ---------- */
@@ -1310,8 +1710,10 @@ function renderAll() {
   renderTrace();
   if (view === 'n1') renderN1();
   if (view === 'dispatch') renderDispatch();
+  if (view === 'resilience') renderResilience();
   renderPrint();
   restoreFocus(prev);
+  updateHash();
 }
 
 /* ---------- exports ---------- */
@@ -1332,7 +1734,9 @@ function baseName() {
 /* ---------- wiring ---------- */
 
 function init() {
+  applyHash(location.hash);
   indexScenario();
+  reevaluate();
 
   const sel = $('#scenarioSel');
   for (const s of scenarios) sel.append(el('option', { value: String(s.id) }, s.name));
@@ -1352,12 +1756,12 @@ function init() {
       view = b.dataset.view;
       // N-1 and dispatch surface their table directly under the rail; the
       // network view keeps the deck after the map.
-      const stage = document.querySelector('.stage');
-      const deck = $('#deck');
-      if (view === 'network') stage.after(deck); else stage.before(deck);
+      promoteDeck();
       if (view === 'n1') renderN1();
       if (view === 'dispatch') renderDispatch();
+      if (view === 'resilience') renderResilience();
       syncControls();
+      updateHash();
       announce(`View: ${b.textContent}`);
     });
   }
@@ -1414,6 +1818,55 @@ function init() {
   $('#briefBtn').addEventListener('click', () => window.print());
   window.addEventListener('beforeprint', renderPrint);
 
+  /* ---- resilience workbench wiring ---- */
+  buildHazardRow();
+  $('#budgetRange').addEventListener('input', e => {
+    const n = Number(e.target.value);
+    if (!isNum(n)) return;
+    resBudget = Math.min(15, Math.max(0, n));
+    $('#budgetOut').textContent = `$${resBudget.toFixed(1)}M`;
+    renderComparator(resCompute());
+    updateHash();
+  });
+  $('#resJsonBtn').addEventListener('click', () => {
+    download(`gridshield-resilience-${resHazard}.json`, resilienceJSON(resCompute()), 'application/json;charset=utf-8');
+    announce('Checksummed resilience JSON downloaded');
+  });
+  $('#resCsvBtn').addEventListener('click', () => {
+    download(`gridshield-resilience-${resHazard}.csv`, resilienceCSV(resCompute()), 'text/csv;charset=utf-8');
+    announce('Checksummed resilience CSV downloaded');
+  });
+  $('#resMdBtn').addEventListener('click', () => {
+    download(`gridshield-resilience-${resHazard}.md`, resilienceMarkdown(resCompute()), 'text/markdown;charset=utf-8');
+    announce('Checksummed Markdown report downloaded');
+  });
+  $('#verifyBtn').addEventListener('click', () => {
+    const out = $('#verifyOut');
+    const v = verifySignedText($('#verifyText').value);
+    out.textContent = '';
+    out.className = v.ok ? 'ok' : 'bad';
+    if (v.ok) {
+      out.append(document.createTextNode(`DIGEST OK · ${v.kind} export · sha256 `),
+        el('span', { class: 'digest' }, `${v.sha256.slice(0, 24)}…`));
+      announce('Export digest matches its contents');
+    } else if (v.reason === 'modified') {
+      out.append(document.createTextNode('DIGEST MISMATCH · stored '),
+        el('span', { class: 'digest' }, `${v.sha256.slice(0, 16)}…`),
+        document.createTextNode(' recomputed '),
+        el('span', { class: 'digest' }, `${v.recomputed.slice(0, 16)}…`));
+      announce('Export digest does not match: contents were modified');
+    } else {
+      out.textContent = `Cannot check digest: ${v.reason}`;
+      announce('Digest check failed');
+    }
+  });
+  $('#selftestBtn').addEventListener('click', () => {
+    selftestResult = runSelfTests();
+    renderSelfTests();
+    announce(`Self-tests: ${selftestResult.pass} of ${selftestResult.checks.length} pass`);
+  });
+  window.addEventListener('hashchange', applyStateFromHash);
+
   // Opt-in hour stepping: [ and ], enabled by the checkbox in the rail.
   document.addEventListener('keydown', event => {
     if (!$('#hourKeys').checked || event.defaultPrevented || event.repeat || event.isComposing ||
@@ -1427,6 +1880,7 @@ function init() {
 
   buildBoard();
   buildOverrides();
+  promoteDeck();
   renderAll();
 }
 
