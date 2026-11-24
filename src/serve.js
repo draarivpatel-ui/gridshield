@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const envPort = Number(process.env.PORT);
-const PORT = Number.isInteger(envPort) && envPort > 0 && envPort < 65536 ? envPort : 4178;
+const PORT = Number.isInteger(envPort) && envPort >= 0 && envPort < 65536 ? envPort : 4178;
 const HOST = '127.0.0.1';
 
 const HTML = 'text/html; charset=utf-8';
@@ -77,5 +77,7 @@ const server = createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`GridShield dev server: http://${HOST}:${PORT}/`);
+  const address = server.address();
+  const boundPort = address && typeof address === 'object' ? address.port : PORT;
+  console.log(`GridShield dev server: http://${HOST}:${boundPort}/`);
 });

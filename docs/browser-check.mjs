@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Dependency-free smoke check for GridShield. Requires Node 22+ (global
-// WebSocket) and Google Chrome. Boots src/serve.js on a scratch port, drives
+// WebSocket) and Google Chrome. Boots src/serve.js on an ephemeral port, drives
 // headless Chrome with a disposable profile inside this repo, runs DOM, input,
 // layout, print and download assertions over CDP, and exits nonzero on any
-// failure. Usage: node docs/browser-check.mjs   (CHECK_PORT to move the port)
+// failure. Usage: node docs/browser-check.mjs   (CHECK_PORT only to pin the port)
 
 import { spawn } from 'node:child_process';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
@@ -11,9 +11,10 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = Number(process.env.CHECK_PORT) || 4417;
+const requestedPort = Number(process.env.CHECK_PORT);
+const PORT = Number.isInteger(requestedPort) && requestedPort >= 0 && requestedPort < 65536 ? requestedPort : 0;
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const BASE = `http://127.0.0.1:${PORT}/`;
+let BASE = '';
 
 if (typeof WebSocket === 'undefined') {
   console.error('browser-check needs Node 22+ (global WebSocket).');
@@ -34,7 +35,11 @@ function waitForServer(proc) {
   return new Promise((resolve, reject) => {
     let buf = '';
     const done = fn => { clearTimeout(timer); proc.stdout?.off('data', onData); proc.off('error', onErr); proc.off('exit', onExit); fn(); };
-    const onData = c => { buf += c; if (buf.includes('GridShield dev server')) done(resolve); };
+    const onData = c => {
+      buf += c;
+      const m = buf.match(/GridShield dev server: (http:\/\/\S+)/);
+      if (m) done(() => resolve(m[1]));
+    };
     const onErr = e => done(() => reject(new Error(`server spawn failed: ${e.message}`)));
     const onExit = code => done(() => reject(new Error(`server exited with code ${code}: ${buf.slice(-300)}`)));
     const timer = setTimeout(() => done(() => reject(new Error('server banner not seen within 10s'))), 10000);
@@ -47,9 +52,19 @@ function waitForServer(proc) {
 function waitWsUrl(proc) {
   return new Promise((resolve, reject) => {
     let buf = '';
-    const done = fn => { clearTimeout(timer); proc.stderr.off('data', onData); proc.off('error', onErr); proc.off('exit', onExit); fn(); };
+    let settled = false;
+    const done = fn => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      proc.off('error', onErr);
+      proc.off('exit', onExit);
+      fn();
+    };
     const onData = chunk => {
       buf += chunk;
+      if (buf.length > 12000) buf = buf.slice(-8000);
+      if (settled) return;
       const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
       if (m) done(() => resolve(m[1]));
     };
@@ -119,7 +134,7 @@ try {
     env: { ...process.env, PORT: String(PORT) },
     stdio: ['ignore', 'pipe', 'inherit']
   });
-  await waitForServer(server);
+  BASE = await waitForServer(server);
   check(`server ready on ${BASE}`, true);
 
   chrome = spawn(CHROME, [
@@ -570,7 +585,9 @@ try {
       overflowers,
       boardTop: b.top, boardInFirstView: b.top < innerHeight && b.bottom > 0,
       viewButtonsFit: vbtns.every(x => x.getBoundingClientRect().right <= cw + 1),
-      vFocus, vRing, aFocus, aRing
+      vFocus, vRing, aFocus, aRing,
+      mapTextHidden: ['.axis-tick', '.gen-label', '.gen-out', '.bus-pad-label', '.bus-pad-sub']
+        .every(sel => Array.from(document.querySelectorAll(sel)).every(el => getComputedStyle(el).display === 'none'))
     };
   })()`);
   check('no body overflow at 390', mob.overflow === false, (mob.overflowers ?? []).join(' | '));
@@ -579,6 +596,7 @@ try {
   check('visible focus on view tab and asset',
     mob.vFocus === true && mob.aFocus === true && mob.vRing === true && mob.aRing === true,
     `focus ${mob.vFocus}/${mob.aFocus} ring ${mob.vRing}/${mob.aRing}`);
+  check('tiny map labels are replaced by the mobile asset list', mob.mapTextHidden === true);
 
   await realClick('[data-view="network"]');
   await evalValue(`window.scrollTo(0, 0); true`);
@@ -676,10 +694,21 @@ try {
 } catch (err) {
   check('harness completed', false, err.message);
 } finally {
-  cdp?.close();
-  if (chrome && chrome.exitCode === null) chrome.kill('SIGKILL');
-  if (chrome) await Promise.race([waitExit(chrome), sleep(4000)]);
-  if (server && server.exitCode === null) server.kill('SIGKILL');
+  if (cdp) {
+    try { await cdp.send('Browser.close'); } catch { }
+    cdp.close();
+  }
+  if (chrome && chrome.exitCode === null) {
+    await Promise.race([waitExit(chrome), sleep(2500)]);
+    if (chrome.exitCode === null) chrome.kill('SIGKILL');
+    await Promise.race([waitExit(chrome), sleep(1500)]);
+  }
+  if (server && server.exitCode === null) {
+    server.kill('SIGTERM');
+    await Promise.race([waitExit(server), sleep(1500)]);
+    if (server.exitCode === null) server.kill('SIGKILL');
+    await Promise.race([waitExit(server), sleep(1000)]);
+  }
   if (profile) await rm(profile, { recursive: true, force: true }).catch(() => {});
 }
 
