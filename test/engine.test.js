@@ -277,3 +277,25 @@ for (const scenario of scenarios) {
     });
   }
 }
+
+test('grid-forming battery inverter supports a renewable island without usable discharge energy', () => {
+  const grid = {
+    buses: [bus('hospital', 5, 1), bus('solarfield', 0, 3)],
+    lines: [line('feed', 'solarfield', 'hospital')],
+    generators: [{ id: 'PV', bus: 'solarfield', availableMW: 8, renewable: true, gridForming: false }],
+  };
+  const storage = { bus: 'hospital', chargeLimitMW: 10, dischargeLimitMW: 0, formingLimitMW: 10 };
+  const point = solveGrid(grid, storage);
+  assert.equal(point.ok, true);
+  assert.equal(point.islands[0].energized, true);
+  assert.equal(point.loads.find(l => l.id === 'hospital').servedMW, 5);
+  assert.equal(point.generation.find(g => g.id === 'PV').outputMW, 8);
+  assert.equal(point.chargeMW, 3);
+});
+
+test('batteryEnvelope advertises inverter forming capability separately from energy headroom', () => {
+  const envelope = batteryEnvelope({ batteryMWh: 20, batteryMW: 7 }, 2, 4);
+  assert.equal(envelope.formingLimitMW, 7);
+  assert.equal(envelope.dischargeLimitMW, 0);
+  assert.ok(envelope.chargeLimitMW > 0);
+});

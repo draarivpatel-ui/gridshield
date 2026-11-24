@@ -108,7 +108,9 @@ export function solveGrid(grid, storage = null) {
     || !buses.every(b => magnitude(b.loadMW) && [1, 2, 3].includes(b.tier))
     || !generators.every(g => ids.includes(g.bus) && magnitude(g.availableMW))
     || (storage && (!ids.includes(storage.bus) || !magnitude(storage.chargeLimitMW)
-      || !magnitude(storage.dischargeLimitMW)))) return fail('Invalid operating-point data');
+      || !magnitude(storage.dischargeLimitMW) || !magnitude(storage.formingLimitMW ?? 0)))) {
+    return fail('Invalid operating-point data');
+  }
   const dispatch = new Map(generators.map(g => [g.id, 0]));
   const served = new Map(ids.map(id => [id, 0]));
   const allFlows = new Map();
@@ -122,7 +124,8 @@ export function solveGrid(grid, storage = null) {
     const hasBattery = storage && members.has(storage.bus);
     const demand = sum(loads.map(b => b.loadMW));
     const available = sum(gens.map(g => g.availableMW));
-    const canForm = gens.some(g => g.gridForming !== false) || (hasBattery && storage.dischargeLimitMW > 0);
+    const canForm = gens.some(g => g.gridForming !== false)
+      || (hasBattery && (storage.dischargeLimitMW > 0 || storage.chargeLimitMW > 0 || (storage.formingLimitMW ?? 0) > 0));
     const renewable = sum(gens.filter(g => g.renewable).map(g => g.availableMW));
     const discharge = canForm && hasBattery ? Math.min(storage.dischargeLimitMW, Math.max(0, demand - available)) : 0;
     const charge = canForm && hasBattery ? Math.min(storage.chargeLimitMW, Math.max(0, renewable - demand)) : 0;

@@ -118,6 +118,7 @@ export function batteryEnvelope({ batteryMWh, batteryMW, batteryReserveStart, ba
     && !(hour >= batteryReserveStart && hour < batteryReserveEnd);
   return {
     bus: 'hospital',
+    formingLimitMW: batteryMW,
     chargeLimitMW: Math.min(batteryMW, Math.max(0, batteryMWh - socMWh) / (BATTERY.etaC * BATTERY.dt)),
     dischargeLimitMW: reserved ? 0
       : Math.min(batteryMW, Math.max(0, socMWh - batteryMWh * BATTERY.reserve) * BATTERY.etaD / BATTERY.dt),

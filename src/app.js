@@ -1196,7 +1196,7 @@ const fmtPct = v => isNum(v) ? `${(v * 100).toFixed(1)}%` : 'n/a';
 const fmtSigned = (v, digits = 1) => isNum(v) ? `${v > 0 ? '+' : ''}${v.toFixed(digits)}` : 'n/a';
 
 function deltaCell(v, digits = 1, unit = '') {
-  if (!isNum(v)) return el('span', null, '—');
+  if (!isNum(v)) return el('span', null, 'n/a');
   const s = el('span', { class: v > 0 ? 'pos' : v < 0 ? 'neg' : '' }, `${fmtSigned(v, digits)}${unit}`);
   return s;
 }
@@ -1261,23 +1261,23 @@ function renderComparator(cmp) {
     tr.append(nameTd);
 
     const capex = el('td', { class: 'num' });
-    capex.append(el('span', { class: 'capex-badge' }, run.def.capexMillions ? `$${run.def.capexMillions.toFixed(1)}M` : '—'));
+    capex.append(el('span', { class: 'capex-badge' }, run.def.capexMillions ? `$${run.def.capexMillions.toFixed(1)}M` : '$0.0M'));
     tr.append(capex);
     tr.append(el('td', { class: 'num' }, m ? fmt1(m.unservedMWh) : 'fail'));
     const tdAvoid = el('td', { class: 'num' });
-    tdAvoid.append(isBase ? el('span', null, '—') : deltaCell(d?.unservedReductionMWh, 1, ''));
+    tdAvoid.append(isBase ? el('span', null, 'base') : deltaCell(d?.unservedReductionMWh, 1, ''));
     tr.append(tdAvoid);
     const tdUp = el('td', { class: 'num' });
     tdUp.append(document.createTextNode(m ? fmtPct(m.criticalUptime) : 'n/a'));
     if (!isBase && isNum(d?.uptimeDelta)) tdUp.append(el('span', { class: d.uptimeDelta > 0 ? ' pos' : d.uptimeDelta < 0 ? ' neg' : '' }, ` ${fmtPts(d.uptimeDelta)}`));
     tr.append(tdUp);
     const tdMwh = el('td', { class: 'num' });
-    tdMwh.append(isBase ? el('span', null, '—') : deltaCell(d?.criticalMWhAvoided, 1));
+    tdMwh.append(isBase ? el('span', null, 'base') : deltaCell(d?.criticalMWhAvoided, 1));
     tr.append(tdMwh);
     const tdHrs = el('td', { class: 'num' });
-    tdHrs.append(isBase ? el('span', null, '—') : deltaCell(d?.criticalCustomerHoursAvoided, 0));
+    tdHrs.append(isBase ? el('span', null, 'base') : deltaCell(d?.criticalCustomerHoursAvoided, 0));
     tr.append(tdHrs);
-    tr.append(el('td', { class: 'num' }, isBase ? '—' : isNum(d?.savedPerMillion) ? d.savedPerMillion.toFixed(2) : 'n/a'));
+    tr.append(el('td', { class: 'num' }, isBase ? 'base' : isNum(d?.savedPerMillion) ? d.savedPerMillion.toFixed(2) : 'n/a'));
     const tdMar = el('td', { class: 'num' });
     tdMar.append(document.createTextNode(m ? fmtPct(m.peakMargin) : 'n/a'));
     if (!isBase && isNum(d?.marginDeltaPts)) tdMar.append(el('span', { class: d.marginDeltaPts > 0 ? ' pos' : d.marginDeltaPts < 0 ? ' neg' : '' }, ` ${fmtPts(d.marginDeltaPts)}`));
@@ -1385,7 +1385,7 @@ function renderSocTimeline(cmp) {
     });
     b.style.left = `${(X(h) / W) * 100}%`;
     b.style.width = `${(iw / 24 / W) * 100}%`;
-    b.title = `${hh(h)} — jump to this hour`;
+    b.title = `${hh(h)}, jump to this hour`;
     b.addEventListener('click', () => commitHour(h));
     ui.append(b);
   }
@@ -1441,11 +1441,11 @@ function renderSocTimeline(cmp) {
     if (h === hour) tr.classList.add('is-sel');
     tr.append(el('td', null, hh(h)));
     tr.append(el('td', { class: 'num' }, fmt1(rowsB[h]?.shedMW)));
-    tr.append(el('td', { class: 'num' }, capB ? fmtPct(rowsB[h]?.socEndMWh / capB) : '—'));
+    tr.append(el('td', { class: 'num' }, capB ? fmtPct(rowsB[h]?.socEndMWh / capB) : 'n/a'));
     tr.append(el('td', { class: 'num' }, fmt1(rowsS[h]?.shedMW)));
     tr.append(el('td', { class: 'num' }, fmt1(rowsS[h]?.dischargeMW)));
-    tr.append(el('td', { class: 'num' }, capS ? fmt1(rowsS[h]?.socEndMWh) : '—'));
-    tr.append(el('td', { class: 'num' }, capS ? fmtPct(rowsS[h]?.socEndMWh / capS) : '—'));
+    tr.append(el('td', { class: 'num' }, capS ? fmt1(rowsS[h]?.socEndMWh) : 'n/a'));
+    tr.append(el('td', { class: 'num' }, capS ? fmtPct(rowsS[h]?.socEndMWh / capS) : 'n/a'));
     tbody.append(tr);
   }
   table.append(tbody);
