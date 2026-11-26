@@ -155,7 +155,7 @@ select, input[type="number"] {
 select:hover, input[type="number"]:hover { border-color: var(--ink-soft); }
 
 .hour-controls { display: flex; align-items: center; gap: 8px; }
-.hour-controls input[type="range"] { width: 200px; accent-color: var(--navy); }
+.hour-controls input[type="range"] { width: 200px; min-height: 24px; accent-color: var(--navy); }
 .hour-controls input[type="number"] { width: 4.4rem; }
 .hour-read {
   font-family: var(--f-mono); font-size: 0.95rem;
@@ -187,7 +187,7 @@ select:hover, input[type="number"]:hover { border-color: var(--ink-soft); }
   font-size: 0.75rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
   color: var(--ink-soft); padding: 0 6px;
 }
-.chk { display: inline-flex; align-items: center; gap: 7px; font-size: 0.88rem; cursor: pointer; }
+.chk { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; font-size: 0.88rem; cursor: pointer; }
 .chk input { accent-color: var(--navy); width: 15px; height: 15px; }
 .ops .num { display: inline-flex; align-items: center; gap: 7px; font-size: 0.85rem; color: var(--ink-soft); }
 .ops .num input { width: 4.6rem; font-family: var(--f-mono); font-size: 0.85rem; }
@@ -196,6 +196,7 @@ select:hover, input[type="number"]:hover { border-color: var(--ink-soft); }
 .overrides summary {
   cursor: pointer; font-size: 0.85rem; font-weight: 600;
   list-style-position: inside;
+  min-height: 24px; padding-block: 2px;
 }
 .overrides summary:hover { color: var(--navy); }
 .ov-count { color: var(--ink-soft); font-weight: 500; }
@@ -247,7 +248,7 @@ select:hover, input[type="number"]:hover { border-color: var(--ink-soft); }
 
 .map-hint { font-size: 0.8rem; color: var(--ink-soft); margin: -2px 0 8px; }
 
-.shortcut-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.shortcut-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; cursor: pointer; }
 .shortcut-toggle input { accent-color: var(--navy); }
 
 /* ---------- circuit board ---------- */
@@ -309,6 +310,8 @@ select:hover, input[type="number"]:hover { border-color: var(--ink-soft); }
 
 .edge-btn {
   position: absolute; transform: translate(-50%, -50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 24px;
   font-family: var(--f-mono); font-size: 10px; line-height: 1;
   padding: 3px 6px;
   border-radius: 5px;
@@ -494,7 +497,7 @@ table.data .hour-btn:hover { text-decoration: underline; text-underline-offset: 
 .lsw-base { border-top-color: rgba(37, 31, 18, 0.45); border-top-style: dashed; }
 
 .rows-details { margin-top: 12px; }
-.rows-details summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; }
+.rows-details summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; min-height: 24px; padding-block: 2px; }
 .rows-details .table-wrap { margin-top: 8px; }
 
 .ev-note { font-size: 0.85rem; margin-bottom: 10px; }
@@ -525,7 +528,7 @@ table.data .hour-btn:hover { text-decoration: underline; text-underline-offset: 
   font-size: 0.8rem; color: var(--ink-soft); margin-bottom: 8px;
 }
 .budget-row label { font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.7rem; }
-.budget-row input[type="range"] { width: 150px; accent-color: var(--navy); }
+.budget-row input[type="range"] { width: 150px; min-height: 24px; accent-color: var(--navy); }
 .budget-row output { font-family: var(--f-mono); font-size: 0.85rem; color: var(--ink); min-width: 4em; }
 .budget-hint { font-size: 0.75rem; }
 
@@ -577,7 +580,7 @@ td .pos, td .neg { font-family: var(--f-mono); font-size: 0.78rem; }
 
 /* verify + self-tests */
 .verify-box { margin-top: 12px; border-top: 1px solid var(--hair); padding-top: 10px; }
-.verify-box summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; }
+.verify-box summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; min-height: 24px; padding-block: 2px; }
 .verify-note { font-size: 0.78rem; color: var(--ink-soft); margin: 6px 0; }
 #verifyText {
   width: 100%; font-family: var(--f-mono); font-size: 0.75rem; color: var(--ink);
@@ -669,8 +672,25 @@ td .pos, td .neg { font-family: var(--f-mono); font-size: 0.78rem; }
   .map-hint { margin-bottom: 6px; }
   /* map labels move below the board: chips collapse to dots, list carries the text */
   .axis-tick, .gen-label, .gen-out, .bus-pad-label, .bus-pad-sub { display: none; }
-  .edge-btn { font-size: 0; width: 12px; height: 12px; padding: 0; border-radius: 50%; }
-  .edge-btn.is-over { width: 14px; height: 14px; }
+  /* The dot stays 12px but the button around it is a full 24px touch target. */
+  .edge-btn, .edge-btn.is-over, .edge-btn.is-selected {
+    font-size: 0; width: 24px; height: 24px; min-height: 0; padding: 0;
+    border: 0; border-radius: 50%;
+    background: transparent; box-shadow: none;
+  }
+  .edge-btn::before {
+    content: '';
+    position: absolute; inset: 6px;
+    border-radius: 50%;
+    border: 1px solid rgba(158, 180, 224, 0.55);
+    background: rgba(13, 31, 74, 0.88);
+    pointer-events: none;
+  }
+  .edge-btn:hover::before { border-color: var(--board-ink); }
+  .edge-btn.is-over { width: 28px; height: 28px; }
+  .edge-btn.is-over::before { inset: 7px; background: var(--orange); border-color: var(--orange); }
+  .edge-btn.is-open::before { border-style: dashed; }
+  .edge-btn.is-selected::before { border-color: var(--sel); box-shadow: 0 0 0 1.5px var(--sel); }
   .map-list-wrap { display: block; }
   .map-list .act { font-weight: 700; color: var(--navy); }
   .kv { grid-template-columns: 1fr 1fr; }
@@ -679,6 +699,10 @@ td .pos, td .neg { font-family: var(--f-mono); font-size: 0.78rem; }
   .budget-row input[type="range"] { flex: 1; width: 90px; }
   .selftest-list { max-height: 320px; }
   .selftest-list li { grid-template-columns: 44px 1fr; font-size: 0.75rem; }
+  /* Narrow 24-slot strips read as one control on touch: the container takes
+     the pointer and maps x to the nearest hour, so each hour is still a
+     keyboard stop while the tap target is the whole strip. */
+  .tcol, .soc-hour-btn { pointer-events: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

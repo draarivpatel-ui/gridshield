@@ -50,7 +50,7 @@ test('sha256Bytes returns 32 bytes consistent with sha256Hex', () => {
 });
 
 test('sha256Hex handles non-ASCII UTF-8 bytes', () => {
-  const s = 'GridShield ⚡ μgrid — café';
+  const s = 'GridShield ⚡ μgrid · café';
   assert.equal(sha256Hex(enc.encode(s)), ref(s));
 });
 

@@ -1746,7 +1746,18 @@ function init() {
   const range = $('#hourRange'), num = $('#hourNum');
   range.addEventListener('input', () => commitHour(Number(range.value), true));
   range.addEventListener('change', () => announce(`Hour ${hh(hour)}`));
-  num.addEventListener('change', () => commitHour(Number(num.value)));
+  // Typed hours are normalized in the box itself, so the field never shows a
+  // value the dispatch is not using. A blank field restores the current hour.
+  num.addEventListener('change', () => {
+    const raw = num.value.trim();
+    if (raw === '' || !isNum(Number(raw))) {
+      num.value = String(hour);
+      return;
+    }
+    const next = Math.min(23, Math.max(0, Math.round(Number(raw))));
+    num.value = String(next);
+    commitHour(next);
+  });
   $('#prevHour').addEventListener('click', () => stepHour(-1));
   $('#nextHour').addEventListener('click', () => stepHour(1));
 
@@ -1796,6 +1807,31 @@ function init() {
     commitOptions(`Battery energy ${fmt1(v)} MWh`);
   });
   $('#resetBtn').addEventListener('click', resetControls);
+
+  // On touch the hour strips are narrow, so the strip itself is the target:
+  // a tap anywhere maps its x position to that hour. Each column stays a
+  // keyboard stop, and clicks on one keep using its own handler.
+  const strip = $('#traceStrip');
+  strip.addEventListener('click', event => {
+    if (event.target.closest('.tcol')) return;
+    const rect = strip.getBoundingClientRect();
+    if (!rect.width) return;
+    commitHour(Math.min(23, Math.max(0, Math.floor(((event.clientX - rect.left) / rect.width) * 24))));
+  });
+  const socWrap = $('#socWrap');
+  socWrap.addEventListener('click', event => {
+    if (event.target.closest('.soc-hour-btn')) return;
+    const buttons = [...socWrap.querySelectorAll('.soc-hour-btn')];
+    if (!buttons.length) return;
+    let best = buttons[0];
+    let bestDistance = Infinity;
+    for (const button of buttons) {
+      const rect = button.getBoundingClientRect();
+      const distance = Math.abs(rect.left + rect.width / 2 - event.clientX);
+      if (distance < bestDistance) { bestDistance = distance; best = button; }
+    }
+    best.click();
+  });
 
   $('#csvDispatch').addEventListener('click', () => {
     download(`${baseName()}-dispatch.csv`, dispatchCSV(report), 'text/csv;charset=utf-8');
