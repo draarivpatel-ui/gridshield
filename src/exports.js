@@ -84,7 +84,7 @@ export function csvCell(value) {
   if (value == null) return '""';
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   let text = String(value);
-  if (/^[\s\u0000-\u001f\u007f-\u009f]*[=+@\-\uff1d\uff0b\uff0d\uff20]/u.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
+  if (/^[\p{White_Space}\p{Cc}\p{Cf}\p{M}]*[=+@\-\uff1d\uff0b\uff0d\uff20]/u.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
 }
 

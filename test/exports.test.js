@@ -100,3 +100,10 @@ test('contingency CSV encodes exact peak, separately from status, cascade and lo
   assert.equal(cells[9], `"${report.n1.worst.peak.overloaded}"`);
   assert.equal(Number(cells[14]), report.n1.worst.final.criticalShedMW);
 });
+
+test('csvCell neutralizes formulas behind Unicode format characters', () => {
+  for (const input of ['\u200b=1+1', '\u061c+2', '\u2060@sum', '\ufeff=cmd']) {
+    assert.equal(csvCell(input).charAt(1), "'", input);
+  }
+  assert.equal(csvCell(-2), '-2');
+});
