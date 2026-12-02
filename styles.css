@@ -651,8 +651,8 @@ td .pos, td .neg { font-family: var(--f-mono); font-size: 0.78rem; }
   body { font-size: 14px; }
   .app { padding: 8px 10px 40px; }
   .wordmark { font-size: 1.35rem; }
-  .topbar { align-items: center; padding-bottom: 8px; }
-  .topbar-meta { gap: 10px; }
+  .topbar { align-items: center; flex-wrap: wrap; padding-bottom: 8px; }
+  .topbar-meta { flex-wrap: wrap; gap: 10px; }
   .syn { font-size: 0.7rem; letter-spacing: 0.01em; }
   .topbar-meta .btn { padding: 6px 7px; font-size: 0.78rem; white-space: nowrap; }
   .btn { padding: 6px 10px; font-size: 0.8rem; }
