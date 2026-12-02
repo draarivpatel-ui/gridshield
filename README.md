@@ -2,7 +2,7 @@
 
 An offline extreme-weather power-grid resilience workbench. Open a transmission line, see where power reroutes, and trace what a second protection trip does to a hospital or relief center. Compare five hardening investments across four hazard presets, watch a battery's state of charge survive an outage hour by hour, and stamp the whole comparison with a pure-JS SHA-256 checksum you can verify in the page.
 
-**Live demo:** [https://aariv.me/gridshield/](https://aariv.me/gridshield/)
+**Live demo:** [https://aariv.xyz/gridshield/](https://aariv.xyz/gridshield/)
 
 ## Run
 
